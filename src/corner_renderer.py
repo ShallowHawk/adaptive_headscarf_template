@@ -26,239 +26,105 @@ class CornerRenderer:
         """将厘米转换为像素"""
         return int(round(cm * dpi / 2.54))
 
-    def render_corners_unified(
-        self,
-        canvas: Image.Image,
-        corner_rgba: Image.Image,
-        layout: LayoutSolution,
-        which: str = "outer"
-    ) -> Image.Image:
+    def render_corners_unified(self, canvas: Image.Image, corner_rgba: Image.Image, layout, which: str = "outer") -> Image.Image:
         """
-        专家方案角花渲染器 - 简化版
-        按S×S缩放，标准旋转，直接贴片，无二次缩小
-        
-        Args:
-            canvas: 目标画布
-            corner_rgba: 角花素材(RGBA格式)
-            layout: 布局解决方案
-            which: "outer" | "inner" | "border3" | "border4"
+        角花统一渲染（TL、TR、BR、BL）。关键点：
+        - B 来源：优先 *_B_actual_per_edge_px（条带渲染阶段基于 L/n 写回的“真实步长”），
+        若没有则回退 *_B_per_edge_px，再退 step_px。
+        - bw（厚度）来源：优先 *_bw_per_edge_px，其次 *_edge_bw_px / *_border_width_px。
+        - S 的来源：优先 *_S_per_corner_px（边独立），否则 *_corner_side_px（统一）。
+        - L 形遮罩：按角位取相邻两边的厚度绘制，镜像/旋转的素材都能裁对。
+        - 锚点：角花默认“填满角框”对齐（_anchor_fill_box），保证与条带无缝拼接。
         """
-        try:
-            self.logger.debug(f"=== {which}角花渲染器开始 ===")
-            self.logger.debug(f"画布尺寸: {canvas.size}")
-            self.logger.debug(f"角花素材尺寸: {corner_rgba.size}")
-            
-            # 获取角花参数
-            if which == "outer":
-                corner_side_px = layout.outer_corner_side_px
-                corner_boxes = layout.outer_corner_boxes
-                corner_rotation = layout.corner_rotation
-            elif which == "inner":
-                corner_side_px = layout.inner_corner_side_px
-                corner_boxes = layout.inner_corner_boxes
-                corner_rotation = layout.corner_rotation
-            elif which == "border3":
-                corner_side_px = getattr(layout, "border3_corner_side_px", 0)
-                corner_boxes = getattr(layout, "border3_corner_boxes", None)
-                corner_rotation = layout.corner_rotation
-            elif which == "border4":
-                corner_side_px = getattr(layout, "border4_corner_side_px", 0)
-                corner_boxes = getattr(layout, "border4_corner_boxes", None)
-                corner_rotation = layout.corner_rotation
+        # ---- 角框 ----
+        corner_boxes: Dict[str, Tuple[int, int, int, int]] = getattr(layout, f"{which}_corner_boxes", None)
+        if not corner_boxes:
+            self.logger.warning(f"[Corner] {which}: 缺少 corner_boxes，跳过角花渲染")
+            return canvas
+
+        # ---- 步长 B：优先使用条带写回的“实际在用”值 ----
+        B_map = (getattr(layout, f"{which}_B_actual_per_edge_px", None)
+                or getattr(layout, f"{which}_B_per_edge_px", None) or {})
+        step_px = int(getattr(layout, f"{which}_step_px", 0) or 0)
+        if not B_map:
+            B_map = {k: step_px for k in ("top", "bottom", "left", "right")}
+            B_src = "step_px"
+        elif getattr(layout, f"{which}_B_actual_per_edge_px", None):
+            B_src = "B_actual"
+        else:
+            B_src = "B"
+
+        # ---- 厚度 bw ----
+        bw_map = (getattr(layout, f"{which}_bw_per_edge_px", None) or {})
+        if not bw_map:
+            # 允许两种命名：*_edge_bw_px（每边）、*_border_width_px（统一）
+            bw_each = getattr(layout, f"{which}_edge_bw_px", None)
+            bw_one = getattr(layout, f"{which}_border_width_px", None)
+            if isinstance(bw_each, dict) and bw_each:
+                bw_map = {k: int(bw_each.get(k, 0) or 0) for k in ("top", "bottom", "left", "right")}
             else:
-                self.logger.warning(f"未知角花层级: {which}")
-                return canvas
-            
-            self.logger.debug(f"角花边长: {corner_side_px}px")
-            self.logger.debug(f"角花框: {corner_boxes}")
-            self.logger.debug(f"角花旋转: {corner_rotation}")
-            # 取得对应层的边框厚度（优先使用条带实际厚度）
-            border_width_px = int(getattr(layout, f"{which}_edge_bw_px",
-                                 getattr(layout, f"{which}_border_width_px", 0)))
-            
-            # 兜底逻辑
-            if border_width_px <= 0:
-                if which == "outer":
-                    border_width_px = getattr(layout, "outer_border_width_px", 0)
-                elif which == "inner":
-                    border_width_px = getattr(layout, "inner_border_width_px", 0)
-                elif which == "border3":
-                    border_width_px = getattr(layout, "border3_width_px", 0)
-                elif which == "border4":
-                    border_width_px = getattr(layout, "border4_width_px", 0)
-            
-            self.logger.debug(f"{which}边框厚度(bw): {border_width_px} (优先使用条带实际厚度)")
-            
-            # 新增：厚度一致性校验
-            uh_s = int(getattr(layout, f"{which}_unit_h_scaled_px", 0))
-            if uh_s and abs(uh_s - int(border_width_px)) > 2:
-                self.logger.warning(f"[Corner/厚度不一致] {which}: bw={border_width_px}, unit_h_scaled={uh_s}")
-            
-            # 诊断：记录该层角区避让参数（若存在）
-            try:
-                offsets = None
-                if which == "outer":
-                    offsets = getattr(layout, "outer_corner_offsets_px", None)
-                elif which == "inner":
-                    offsets = getattr(layout, "inner_corner_offsets_px", None)
-                elif which == "border3":
-                    offsets = getattr(layout, "border3_corner_offsets_px", None)
-                elif which == "border4":
-                    offsets = getattr(layout, "border4_corner_offsets_px", None)
-                if offsets:
-                    self.logger.info(f"[{which}] 角区避让(dx/dy): top={offsets.get('top', {})}, left={offsets.get('left', {})}")
-            except Exception:
-                pass
-                
-            if not corner_boxes:
-                self.logger.debug(f"跳过{which}角花渲染：无有效角框")
-                return canvas
-            # 注意：corner_side_px 仅作兜底，不再作为硬性前置与上限
-                
-            # 🔧 增强：完全填满角花区域，避免空白
-            rendered_count = 0
-            for corner_name, box in (corner_boxes or {}).items():
-                self.logger.debug(f"处理{corner_name}角花: box={box}")
-                if not box or len(box) != 4:
-                    self.logger.debug(f"跳过{corner_name}: 无效框({box})")
-                    continue
-                    
-                x1, y1, x2, y2 = box
-                if x2 <= x1 or y2 <= y1:
-                    self.logger.debug(f"跳过{corner_name}: 无效坐标({x1},{y1},{x2},{y2})")
-                    continue
-                
-                # 角花实际可用框大小
-                box_w = x2 - x1
-                box_h = y2 - y1
-                
-                # ---- 读取原始 S 映射和相邻边的 B 值 ----
-                S_map = (getattr(layout, f"{which}_S_per_corner_px", None)
-                         or getattr(layout, f"{which}_corner_S_map_px", None)
-                         or {})
-                desired_S = int(round(S_map.get(corner_name, min(box_w, box_h))))
-                
-                # 角 ⇄ 边 的映射
-                corner_edge_map = {"TL": ("top","left"), "TR": ("top","right"),
-                                   "BR": ("bottom","right"), "BL": ("bottom","left")}
-                e1, e2 = corner_edge_map.get(corner_name, ("",""))
+                bw = int(bw_one or 0)
+                bw_map = {k: bw for k in ("top", "bottom", "left", "right")}
 
-                # 读取每边步长 B：优先条带真实在用的 L/n（边框渲染阶段写回）
-                B_actual = getattr(layout, f"{which}_B_actual_per_edge_px", None)
-                B_fallback = getattr(layout, f"{which}_B_per_edge_px", {})
-                B_map = B_actual or B_fallback or {}
-                
-                # 调试日志：显示B值来源
-                B_source = "B_actual" if B_actual else "B_fallback" if B_fallback else "empty"
-                self.logger.debug(f"[CornerScale] {which}.{corner_name} B来源={B_source}, B_map={B_map}")
-                
-                B1, B2 = float(B_map.get(e1, 0)), float(B_map.get(e2, 0))
+        # ---- S（角花边长）----
+        S_per_corner = getattr(layout, f"{which}_S_per_corner_px", None) or {}
+        S_unified = int(getattr(layout, f"{which}_corner_side_px", 0) or 0)
 
-                # 用"素材角花相对于单元"的比例 m 把 B 映射成角花 S
-                step_px = getattr(layout, f"{which}_step_px", 0)   # = unit_w_scaled
-                m = (desired_S / float(step_px)) if step_px else 0.0
+        # 估计 m（几何比例）：m = S / B，供日志使用
+        # 用相邻两边 B 的最小值作为 B_min
+        B_vals = [float(v) for v in B_map.values() if v]
+        B_min = min(B_vals) if B_vals else float(step_px or 1)
+        m_estimate = (S_unified / B_min) if (S_unified and B_min) else None
 
-                # 🔧 关键：用 B 回推 S（确保与条带节拍同步）
-                if B1 > 0 and B2 > 0 and m > 0:
-                    # 偶数取整，避免奇偶像素抖动
-                    S_from_B = int(round(min(B1, B2) * m))
-                    if S_from_B % 2 == 1:
-                        S_from_B -= 1 if S_from_B > 1 else 0
-                    S = max(border_width_px, min(S_from_B, box_w, box_h))
-                    sync_method = f"B同步(B_min={min(B1,B2):.1f}, m={m:.4f})"
-                else:
-                    S = min(desired_S, box_w, box_h)
-                    sync_method = f"原始S({desired_S})"
-                
-                m_ratio = (S / min(B1, B2)) if (B1 > 0 and B2 > 0) else (desired_S / step_px) if step_px > 0 else 0.0
-                
-                # 诊断日志：显式记录step(B)值
-                self.logger.debug(f"[CornerScale] {which}.{corner_name} step(B)={step_px}")
-                
-                self.logger.info(
-                    f"[CornerScale] {which}.{corner_name} "
-                    f"box={box_w}x{box_h}, S(desired)={desired_S}, S(final)={S}, "
-                    f"B_adj=({e1}:{B1:.1f}, {e2}:{B2:.1f}), m≈{m_ratio:.4f}, "
-                    f"sync={sync_method}, asset={corner_rgba.size}"
-                )
-                
-                # 新增：厚度一致性检查
-                bw = getattr(layout, f"{which}_border_width_px", 0)
-                uh_s = getattr(layout, f"{which}_unit_h_scaled_px", 0)
-                if bw and uh_s and abs(bw - uh_s) > 2:
-                    self.logger.warning(f"[Corner/厚度不一致] {which}.{corner_name} solver_bw={bw}, unit_h_scaled={uh_s}")
-                
-                self.logger.debug(f"{corner_name}角花目标尺寸: {S}x{S}px（使用计算得出的S值）")
+        # ---- 逐角渲染 ----
+        order = ("TL", "TR", "BR", "BL")
+        for c in order:
+            box = corner_boxes.get(c)
+            if not box:
+                continue
 
-                # 缩放至S×S尺寸（使用NEAREST避免插值毛边）
-                corner_resized = corner_rgba.resize((S, S), Image.Resampling.NEAREST)
-                
-                # 获取旋转角度并旋转
-                rotation_angle = (corner_rotation or {}).get(corner_name, 0)
-                rotated_corner = self._apply_precise_rotation(corner_resized, rotation_angle)
-                # 🔧 使用 L 形遮罩确保角花只占据条带厚度区域，与条带内边界精确对齐
-                bw_map = getattr(layout, f"{which}_bw_per_edge_px", None)
-                
-                if bw_map:
-                    # 生成 L 形遮罩
-                    mask = self._make_L_mask(S, corner_name, bw_map)
-                    # 角花贴到角框左上角，但只显示 L 形厚度区域
-                    paste_x, paste_y = x1, y1
-                    canvas.paste(rotated_corner, (paste_x, paste_y), mask)
-                    anchor_method = f"L形遮罩(bw_map={bw_map})"
-                else:
-                    # 退化：使用传统锚点方法
-                    fallback_bw = getattr(layout, f"{which}_edge_bw_px",
-                                  getattr(layout, f"{which}_unit_h_scaled_px",
-                                  getattr(layout, f"{which}_border_width_px", 0)))
-                    paste_x, paste_y = self._anchor_with_border(box, S, corner_name, fallback_bw)
-                    canvas.paste(rotated_corner, (paste_x, paste_y), rotated_corner)
-                    anchor_method = f"传统锚点(bw={fallback_bw})"
-                
-                # 贴片位置日志
-                self.logger.debug(
-                    f"{which}.{corner_name} 粘贴位置=({paste_x},{paste_y}), box=({x1},{y1},{x2},{y2}), "
-                    f"方法={anchor_method}"
-                )
-                
-                # 接缝审计：检查角花与条带边界的理论对齐（L形遮罩后）
-                if bw_map:
-                    top = int(bw_map.get("top", 0) or 0)
-                    left = int(bw_map.get("left", 0) or 0)
-                    right = int(bw_map.get("right", 0) or 0)
-                    bottom = int(bw_map.get("bottom", 0) or 0)
+            # 该角最终的边长
+            S = int(S_per_corner.get(c, 0) or S_unified or 0)
+            if S <= 0:
+                continue
 
-                    if corner_name in ("TL", "TR"):
-                        strip_bottom = y1 + top
-                        corner_bottom = y1 + top     # 经过 L-mask 后角花的里侧下界
-                        self.logger.debug(f"[SeamAudit] {which}.{corner_name} 顶边接缝: 条带下边界={strip_bottom}, 角花下边界={corner_bottom} ✓")
-                    
-                    if corner_name in ("BL", "BR"):
-                        strip_top = y2 - bottom
-                        corner_top = y2 - bottom
-                        self.logger.debug(f"[SeamAudit] {which}.{corner_name} 底边接缝: 条带上边界={strip_top}, 角花上边界={corner_top} ✓")
+            # 等比缩放角花素材为 S×S，并按需要旋转
+            corner_img = corner_rgba.resize((S, S), resample=Image.LANCZOS)
+            rot_map = getattr(layout, f"{which}_corner_rotation", None) or {}
+            angle = float(rot_map.get(c, 0) or 0.0)
+            if abs(angle) > 1e-6:
+                # 不扩展画布，保持 S×S
+                corner_img = corner_img.rotate(angle, resample=Image.BICUBIC, expand=False, fillcolor=(0, 0, 0, 0))
 
-                    if corner_name in ("TL", "BL"):
-                        strip_right = x1 + left
-                        corner_right = x1 + left
-                        self.logger.debug(f"[SeamAudit] {which}.{corner_name} 左边接缝: 条带右边界={strip_right}, 角花右边界={corner_right} ✓")
-                    
-                    if corner_name in ("TR", "BR"):
-                        strip_left = x2 - right
-                        corner_left = x2 - right
-                        self.logger.debug(f"[SeamAudit] {which}.{corner_name} 右边接缝: 条带左边界={strip_left}, 角花左边界={corner_left} ✓")
-                rendered_count += 1
-                self.logger.debug(f"{corner_name}角花渲染完成，实际尺寸={S}x{S}px，使用按边独立计算的S值")
-                
-            self.logger.info(f"{which}角花渲染完成，共渲染{rendered_count}个角花")
-            self.logger.debug(f"=== {which}角花渲染器结束 ===")
-            return canvas
+            # L 形遮罩：相邻两边厚度
+            if c == "TL":
+                bw_h, bw_v = bw_map.get("top", 0), bw_map.get("left", 0)
+            elif c == "TR":
+                bw_h, bw_v = bw_map.get("top", 0), bw_map.get("right", 0)
+            elif c == "BR":
+                bw_h, bw_v = bw_map.get("bottom", 0), bw_map.get("right", 0)
+            else:  # BL
+                bw_h, bw_v = bw_map.get("bottom", 0), bw_map.get("left", 0)
+
+            mask = self._make_L_mask(S, c, bw_h, bw_v)
+
+            # 锚点：角花填满整个角框
+            px, py = self._anchor_fill_box(box, S, c)
+
+            # 贴图
+            canvas.paste(corner_img, (px, py), mask)
+
+            # 诊断日志
+            self.logger.info(
+                f"[CornerScale] {which}.{c}  B来源={B_src}, "
+                f"B_adj=({B_map.get('top', 0):.1f},{B_map.get('left', 0):.1f}|{B_map.get('bottom', 0):.1f},{B_map.get('right', 0):.1f}), "
+                f"bw=({bw_h},{bw_v}), S(final)={S}, m≈{m_estimate:.4f}" if m_estimate else
+                f"[CornerScale] {which}.{c}  B来源={B_src}, S(final)={S}"
+            )
+
+        return canvas
             
-        except Exception as e:
-            self.logger.error(f"{which}角花渲染失败: {e}")
-            import traceback
-            self.logger.debug(f"{which}角花渲染详细错误: {traceback.format_exc()}")
-            return canvas
+
 
     def _ideal_anchor(self, box: Tuple[int, int, int, int], S: int, corner_name: str) -> Tuple[int, int]:
         """根据角位返回理想锚点（仅用于日志诊断，不改变渲染逻辑）。"""
@@ -376,39 +242,38 @@ class CornerRenderer:
         py = max(y1, min(y2 - S, py))
         return px, py
 
-    def _make_L_mask(self, S: int, corner_name: str, bw_map: dict) -> Image.Image:
-        """生成一个 S×S 的 L 形遮罩，使角花只占据条带厚度的区域。
-        使用半开区间避免 +1px 的潜在溢出。
+# corner_renderer.py
+    def _make_L_mask(self, S: int, corner_name: str, bw_h: int, bw_v: int) -> Image.Image:
         """
-        top = max(0, min(S, int((bw_map or {}).get("top", 0) or 0)))
-        right = max(0, min(S, int((bw_map or {}).get("right", 0) or 0)))
-        bottom = max(0, min(S, int((bw_map or {}).get("bottom", 0) or 0)))
-        left = max(0, min(S, int((bw_map or {}).get("left", 0) or 0)))
+        生成 L 形遮罩：
+        - bw_h：角所在边的水平厚度（top/bottom）
+        - bw_v：角所在边的垂直厚度（left/right）
+        - 根据 corner_name 决定两条带的位置（不依赖素材本身的镜像/旋转方向）
+        """
+        bw_h = max(0, int(bw_h or 0))
+        bw_v = max(0, int(bw_v or 0))
+        bw_h = min(bw_h, S)
+        bw_v = min(bw_v, S)
 
         mask = Image.new("L", (S, S), 0)
         d = ImageDraw.Draw(mask)
 
         if corner_name == "TL":
-            if top > 0:
-                d.rectangle([0, 0, S-1, top-1], fill=255)                 # 顶条（半开区间）
-            if left > 0:
-                d.rectangle([0, 0, left-1, S-1], fill=255)                # 左条（半开区间）
+            # 顶部水平带 + 左侧竖直带
+            if bw_h > 0: d.rectangle([0, 0, S - 1, bw_h - 1], fill=255)
+            if bw_v > 0: d.rectangle([0, 0, bw_v - 1, S - 1], fill=255)
         elif corner_name == "TR":
-            if top > 0:
-                d.rectangle([0, 0, S-1, top-1], fill=255)                 # 顶条
-            if right > 0:
-                d.rectangle([S - right, 0, S-1, S-1], fill=255)           # 右条
+            if bw_h > 0: d.rectangle([0, 0, S - 1, bw_h - 1], fill=255)
+            if bw_v > 0: d.rectangle([S - bw_v, 0, S - 1, S - 1], fill=255)
         elif corner_name == "BR":
-            if bottom > 0:
-                d.rectangle([0, S - bottom, S-1, S-1], fill=255)          # 底条
-            if right > 0:
-                d.rectangle([S - right, 0, S-1, S-1], fill=255)           # 右条
-        elif corner_name == "BL":
-            if bottom > 0:
-                d.rectangle([0, S - bottom, S-1, S-1], fill=255)          # 底条
-            if left > 0:
-                d.rectangle([0, 0, left-1, S-1], fill=255)                # 左条
+            if bw_h > 0: d.rectangle([0, S - bw_h, S - 1, S - 1], fill=255)
+            if bw_v > 0: d.rectangle([S - bw_v, 0, S - 1, S - 1], fill=255)
+        else:  # BL
+            if bw_h > 0: d.rectangle([0, S - bw_h, S - 1, S - 1], fill=255)
+            if bw_v > 0: d.rectangle([0, 0, bw_v - 1, S - 1], fill=255)
+
         return mask
+
     
     def _apply_precise_rotation(self, img: Image.Image, angle: int) -> Image.Image:
         """使用transpose进行精确旋转，避免插值"""

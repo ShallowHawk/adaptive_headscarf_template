@@ -494,38 +494,63 @@ class AdaptiveHeadscarfTemplate:
         self.logger.info("[FixN/Sync] 重新构建下游角框完成："
                          f"outer_w={outer_w}, inner_w={inner_w}, b3_w={b3_w}, b4_w={b4_w}")
 
-    def _sync_corners_by_formula(self, layout: LayoutSolution, which: str):
+    def _sync_corners_by_formula(self, layer_key: str) -> None:
         """
-        使用 S = m * B 的关系，将角花边长按条带实际步长 B(L/n) 同步校准。
-        其中 m 来自当前几何：m = corner_side_px / step_px。
-        仅在已存在实际步长映射时生效（由 BorderRenderer 写回）。
+        用“设计态比例 m = S_solver / B_solver”与最新的 B 实际值做同步，
+        确保角花尺度与条带步长相位一致。
         """
-        try:
-            # 真实步长映射（按边）：优先 *_B_actual_per_edge_px
-            B_map = (getattr(layout, f"{which}_B_actual_per_edge_px", None)
-                     or getattr(layout, f"{which}_B_per_edge_px", None))
-            if not B_map:
-                self.logger.debug(f"[SyncByFormula] {which}: 缺少真实B映射，跳过")
-                return
-            # m 估算
-            step_px = int(getattr(layout, f"{which}_step_px", 0) or 0)
-            S_old = int(getattr(layout, f"{which}_corner_side_px", 0) or 0)
-            m = (S_old / float(step_px)) if step_px > 0 and S_old > 0 else 1.5
-            # B_min 取相邻边的最小值，保守同步
-            try:
-                B_vals = [float(v) for v in B_map.values() if float(v) > 0]
-            except Exception:
-                B_vals = []
-            if not B_vals:
-                self.logger.debug(f"[SyncByFormula] {which}: 无有效B值，跳过")
-                return
-            B_min = min(B_vals)
-            S_new = int(round(m * B_min))
-            setattr(layout, f"{which}_corner_side_px", S_new)
-            self.logger.info(f"[SyncByFormula] {which}: m={m:.4f}, B_min={B_min:.2f} -> S={S_new}")
-        except Exception as e:
-            self.logger.debug(f"[SyncByFormula] {which} 失败: {e}")
+        L = self.layout[layer_key]
+        log = self.logger
 
+        # 1) 取求解阶段的 S 与 B（这两个一定要来自同一阶段，保持配套）
+        S_map = (L.get("S_per_corner_px") or
+                {c: L.get("corner_side_px") for c in ("TL", "TR", "BR", "BL")})
+        S_ref = int(round(sum(S_map.values()) / max(1, len(S_map))))  # 求个代表值
+
+        B_solver_map = L.get("B_per_edge_px")  # 求解阶段的按边 B
+        if B_solver_map and isinstance(B_solver_map, dict) and B_solver_map:
+            B_ref = min(B_solver_map.values())
+            B_ref_src = "B_per_edge_px"
+        else:
+            # 兜底：用条带单元的预缩放宽度 b0（但这不是最佳基准）
+            b0 = (L.get("unit_step_w_scaled_px")
+                or (L.get("unit_box") or {}).get("width_scaled")
+                or L.get("unit_w_scaled_px")
+                or L.get("unit_step_w_px"))
+            if not b0:
+                log.warning(f"[SyncByFormula] {layer_key}: 缺少 B 基准，放弃同步")
+                return
+            B_ref = float(b0)
+            B_ref_src = "b0(width_scaled)"
+
+        # 2) 计算设计态比例 m_design（用 S_solver / B_solver）
+        m_design = float(S_ref) / float(B_ref)
+
+        # 3) 选择用于同步的 B（优先用条带回写的实际 B）
+        B_actual_map = L.get("B_actual_per_edge_px")
+        if B_actual_map and isinstance(B_actual_map, dict) and B_actual_map:
+            B_use = min(B_actual_map.values())
+            B_use_src = "B_actual_per_edge_px"
+        else:
+            # 没有实际 B，就退回用求解期 B；再不行才用 b0
+            B_use = B_ref
+            B_use_src = B_ref_src
+
+        # 4) 得到新的角花边长 S，并回写
+        S_new = int(round(m_design * float(B_use)))
+        L["corner_side_px"] = S_new
+        # 同步按角的 S（保持统一）
+        L["S_per_corner_px"] = {c: S_new for c in ("TL", "TR", "BR", "BL")}
+
+        # 5) 日志
+        log.info(
+            f"[SyncByFormula] {layer_key}: m={m_design:.4f} "
+            f"(ref={B_ref:.2f} from {B_ref_src}) "
+            f"× B_use={B_use:.2f}({B_use_src}) -> S={S_new}"
+        )
+
+        # 6) 角区盒子依赖厚度/边长，重建一次（保持你原来的调用习惯）
+        self._rebuild_downstream_boxes()
     # ---------- 生成图像 ----------
 
     def generate_template(self, output_path: Optional[str] = None, dpi_override: Optional[int] = None) -> Image.Image:
