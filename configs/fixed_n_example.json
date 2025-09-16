@@ -1,0 +1,43 @@
+{
+    "canvas_size_cm": 30,
+    "dpi": 300,
+    "bleed_width_cm": 2,
+    "inner_border_width_cm": 6,
+    
+    "border_pattern_path": "test_images/border_pattern.png",
+    "inner_border_pattern_path": "test_images/border_pattern.png",
+    "outer_corner_asset_path": "test_images/outer_corner.png",
+    "inner_corner_asset_path": "test_images/inner_corner.png",
+    "background_pattern_path": null,
+    "background_color": [255, 255, 255],
+    
+    "_comment_fixed_n": "=== Fixed-N 模式配置 ===",
+    "tile_count_mode": "fixed_n",
+    "preserve_thickness": true,
+    "outer_tiles_per_edge": 10,
+    "inner_tiles_per_edge": 12,
+    
+    "_comment_optional": "=== 可选的第三、四层边框 ===",
+    "border3_pattern_path": null,
+    "border3_corner_asset_path": null,
+    "border3_tiles_per_edge": 8,
+    "border4_pattern_path": null,
+    "border4_corner_asset_path": null,
+    "border4_tiles_per_edge": 6,
+    
+    "_comment_logging": "=== 日志配置 ===",
+    "log_formula": true,
+    
+    "_comment_description": [
+        "Fixed-N 模式说明:",
+        "1. tile_count_mode='fixed_n' 启用固定数量模式",
+        "2. preserve_thickness=true 保持边框厚度不变，只缩放宽度",
+        "3. outer_tiles_per_edge=10 表示外边框每条边固定放置10个单元",
+        "4. 系统会自动计算 B=L/n，并用 S=m·B 回写角花边长",
+        "5. 所有几何参数（L、m、n、B、S、s）会输出到日志中",
+        "6. 支持多层边框，每层可独立设置单元数量"
+    ]
+}
+
+
+

@@ -1,0 +1,131 @@
+version: 1
+disable_existing_loggers: false
+
+formatters:
+  standard:
+    format: '%(asctime)s [%(levelname)8s] %(name)s.%(funcName)s:%(lineno)d - %(message)s'
+    datefmt: '%Y-%m-%d %H:%M:%S'
+  
+  detailed:
+    format: '%(asctime)s [%(levelname)8s] [%(process)d:%(thread)d] %(name)s.%(funcName)s:%(lineno)d - %(message)s'
+    datefmt: '%Y-%m-%d %H:%M:%S'
+  
+  simple:
+    format: '[%(levelname)s] %(name)s - %(message)s'
+
+  debug:
+    format: '%(asctime)s [%(levelname)8s] %(pathname)s:%(lineno)d in %(funcName)s() - %(message)s'
+    datefmt: '%Y-%m-%d %H:%M:%S'
+
+handlers:
+  console:
+    class: logging.StreamHandler
+    level: WARNING
+    formatter: simple
+    stream: ext://sys.stdout
+  
+  minimal_console:
+    class: logging.StreamHandler
+    level: INFO
+    formatter: simple
+    stream: ext://sys.stdout
+
+  file_handler:
+    class: logging.handlers.RotatingFileHandler
+    level: DEBUG
+    formatter: standard
+    filename: logs/adaptive_headscarf.log
+    maxBytes: 10485760  # 10MB
+    backupCount: 5
+    encoding: utf8
+
+  error_file_handler:
+    class: logging.handlers.RotatingFileHandler
+    level: ERROR
+    formatter: detailed
+    filename: logs/adaptive_headscarf_error.log
+    maxBytes: 10485760  # 10MB
+    backupCount: 3
+    encoding: utf8
+
+  debug_file_handler:
+    class: logging.handlers.RotatingFileHandler
+    level: DEBUG
+    formatter: debug
+    filename: logs/adaptive_headscarf_debug.log
+    maxBytes: 5242880   # 5MB
+    backupCount: 2
+    encoding: utf8
+
+  performance_handler:
+    class: logging.handlers.RotatingFileHandler
+    level: INFO
+    formatter: standard
+    filename: logs/performance.log
+    maxBytes: 5242880   # 5MB
+    backupCount: 3
+    encoding: utf8
+
+  color_debug_handler:
+    class: logging.handlers.RotatingFileHandler
+    level: DEBUG
+    formatter: debug
+    filename: logs/color_debug.log
+    maxBytes: 2097152   # 2MB
+    backupCount: 2
+    encoding: utf8
+
+loggers:
+  adaptive_headscarf:
+    level: DEBUG
+    handlers: [minimal_console, file_handler, error_file_handler]
+    propagate: false
+
+  adaptive_headscarf.web:
+    level: DEBUG
+    handlers: [minimal_console, file_handler, debug_file_handler]
+    propagate: false
+
+  adaptive_headscarf.template:
+    level: DEBUG
+    handlers: [file_handler, debug_file_handler]
+    propagate: false
+
+  adaptive_headscarf.pattern:
+    level: DEBUG
+    handlers: [file_handler, debug_file_handler]
+    propagate: false
+
+  adaptive_headscarf.border:
+    level: DEBUG
+    handlers: [file_handler, debug_file_handler]
+    propagate: false
+
+  adaptive_headscarf.layout:
+    level: DEBUG
+    handlers: [file_handler, debug_file_handler]
+    propagate: false
+
+  adaptive_headscarf.center:
+    level: DEBUG
+    handlers: [file_handler, debug_file_handler]
+    propagate: false
+
+  adaptive_headscarf.corner:
+    level: DEBUG
+    handlers: [file_handler, debug_file_handler]
+    propagate: false
+
+  adaptive_headscarf.performance:
+    level: INFO
+    handlers: [performance_handler]
+    propagate: false
+
+  adaptive_headscarf.color:
+    level: DEBUG
+    handlers: [color_debug_handler]
+    propagate: false
+
+root:
+  level: WARNING
+  handlers: [console, file_handler]

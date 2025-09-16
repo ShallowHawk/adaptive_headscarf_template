@@ -1,0 +1,26 @@
+{
+  "canvas_size_cm": 110,
+  "bleed_width_cm": 2,
+  "dpi": 150,
+  "desired_rows": 2,
+  "scale_range": [0.8, 1.25],
+  "outer_corner_blank_cm": 15,
+  "inner_corner_blank_cm": 6,
+  "inner_border_mode": "fixed_cm",
+  "inner_border_width_cm": 6,
+  "min_center_cm": 50,
+  "background_color": [158, 97, 97],
+  "border_pattern_path": "../元素/01.png",
+  "inner_border_pattern_path": "../元素/02.png",
+  "background_pattern_path": "../元素/03.png",
+  "grid_elements": {
+    "element_type": "circle",
+    "size_cm": 3.0,
+    "spacing_cm": 12.25,
+    "top_margin_cm": 6.125,
+    "row2_offset_cm": 6.125,
+    "color": [80, 80, 80],
+    "enabled": true,
+    "anchor_mode": "relative"
+  }
+}

@@ -1,0 +1,81 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# 输出文件和生成的内容
+output/
+outputs/
+test_output/
+uploads/
+
+# 日志文件
+logs/
+*.log
+*.log.*
+
+# 临时文件
+*.tmp
+*.temp
+*~
+
+# 备份文件
+*.backup
+*.bak
+
+# IDE和编辑器
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# 操作系统
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# 环境变量
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# 测试覆盖率
+.coverage
+.pytest_cache/
+htmlcov/
+
+# 大型资源文件（可选，根据需要调整）
+# *.psd
+# *.ai
+# *.sketch
+
+# 特定于项目的忽略
+# 如果某些测试图片很大，可以单独忽略
+# test_images/large_*.png

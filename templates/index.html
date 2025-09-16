@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🎨 自适应头巾模板设计工具 - Flask版</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.3);
+        }
+
+        .header p {
+            font-size: 1.1em;
+            opacity: 0.9;
+        }
+
+        .main-content {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 30px;
+            padding: 30px;
+        }
+
+        .section {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 25px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        .section h2 {
+            color: #333;
+            margin-bottom: 20px;
+            font-size: 1.4em;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .color-row {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        .color-picker {
+            width: 60px;
+            height: 40px;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .color-picker:hover {
+            border-color: #4facfe;
+            transform: scale(1.05);
+        }
+
+        .btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 600;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+        }
+
+        .btn:active {
+            transform: translateY(0);
+        }
+
+        .btn.success {
+            background: linear-gradient(135deg, #4CAF50 0%, #45a049 100%);
+        }
+
+        .btn.danger {
+            background: linear-gradient(135deg, #f44336 0%, #da190b 100%);
+        }
+
+        .status {
+            padding: 15px;
+            border-radius: 8px;
+            margin: 15px 0;
+            font-weight: 500;
+            transition: all 0.3s ease;
+        }
+
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+
+        .status.warning {
+            background: #fff3cd;
+            color: #856404;
+            border: 1px solid #ffeaa7;
+        }
+
+        .preset-colors {
+            margin-top: 20px;
+        }
+
+        .color-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 15px;
+        }
+
+        .color-btn {
+            min-width: 120px;
+            height: 40px;
+            border: 2px solid rgba(0,0,0,0.2);
+            border-radius: 8px;
+            padding: 8px 12px;
+            font-size: 12px;
+            font-weight: bold;
+            font-family: monospace;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+
+        .color-btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+
+        .color-btn .delete-btn {
+            position: absolute;
+            top: -5px;
+            right: -5px;
+            background: #ff4444;
+            color: white;
+            border: none;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            font-size: 12px;
+            cursor: pointer;
+            display: none;
+        }
+
+        .color-btn:hover .delete-btn {
+            display: block;
+        }
+
+        .file-upload {
+            border: 2px dashed #ccc;
+            border-radius: 10px;
+            padding: 30px;
+            text-align: center;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+
+        .file-upload:hover {
+            border-color: #4facfe;
+            background: #f0f8ff;
+        }
+
+        .file-upload.dragover {
+            border-color: #4facfe;
+            background: #e6f3ff;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        .loading {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #3498db;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        @media (max-width: 768px) {
+            .main-content {
+                grid-template-columns: 1fr;
+            }
+            
+            .color-row {
+                flex-direction: column;
+                align-items: stretch;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🎨 自适应头巾模板设计工具</h1>
+            <p>Flask版 - 可靠的按钮事件，实时颜色管理</p>
+        </div>
+
+        <div class="main-content">
+            <!-- 颜色设置区域 -->
+            <div class="section">
+                <h2>🎨 颜色设置</h2>
+                
+                <div class="color-row">
+                    <label for="bgColor">背景颜色:</label>
+                    <input type="color" id="bgColor" class="color-picker" value="#F5F5F5">
+                    <button id="addColorBtn" class="btn">
+                        ➕ 添加到快选
+                    </button>
+                </div>
+
+                <div id="status" class="status hidden"></div>
+
+                <div class="preset-colors">
+                    <h3>快选颜色</h3>
+                    <div id="colorGrid" class="color-grid">
+                        <!-- 动态生成的颜色按钮将在这里显示 -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- 图案上传区域 -->
+            <div class="section">
+                <h2>📁 图案上传</h2>
+                
+                <div class="file-upload" id="fileUpload">
+                    <p>📤 点击或拖拽上传边框图案</p>
+                    <p style="color: #666; margin-top: 10px;">支持 PNG, JPG 格式</p>
+                    <input type="file" id="fileInput" class="hidden" accept=".png,.jpg,.jpeg">
+                </div>
+
+                <div id="uploadStatus" class="status hidden"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 全局变量
+        let presetColors = {{ preset_colors | tojson }};
+
+        // DOM元素
+        const bgColorInput = document.getElementById('bgColor');
+        const addColorBtn = document.getElementById('addColorBtn');
+        const statusDiv = document.getElementById('status');
+        const colorGrid = document.getElementById('colorGrid');
+        const fileUpload = document.getElementById('fileUpload');
+        const fileInput = document.getElementById('fileInput');
+        const uploadStatus = document.getElementById('uploadStatus');
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            console.log('🚀 [DEBUG] Flask interface initialized');
+            console.log('🔍 [DEBUG] Initial preset colors:', presetColors);
+            updateColorGrid();
+        });
+
+        // 颜色转换函数
+        function hexToRgb(hex) {
+            const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+            return result ? {
+                r: parseInt(result[1], 16),
+                g: parseInt(result[2], 16),
+                b: parseInt(result[3], 16)
+            } : null;
+        }
+
+        function getContrastColor(hex) {
+            const rgb = hexToRgb(hex);
+            if (!rgb) return '#000';
+            const brightness = (rgb.r * 299 + rgb.g * 587 + rgb.b * 114) / 1000;
+            return brightness > 128 ? '#000' : '#fff';
+        }
+
+        // 显示状态消息
+        function showStatus(message, type = 'success') {
+            console.log(`📢 [DEBUG] Status: ${message} (${type})`);
+            statusDiv.textContent = message;
+            statusDiv.className = `status ${type}`;
+            statusDiv.classList.remove('hidden');
+            
+            // 3秒后自动隐藏
+            setTimeout(() => {
+                statusDiv.classList.add('hidden');
+            }, 3000);
+        }
+
+        // 更新颜色网格
+        function updateColorGrid() {
+            console.log('🔍 [DEBUG] Updating color grid with:', presetColors);
+            colorGrid.innerHTML = '';
+
+            if (presetColors.length === 0) {
+                colorGrid.innerHTML = '<p style="color: #666; text-align: center; width: 100%;">暂无快选颜色</p>';
+                return;
+            }
+
+            presetColors.forEach((color, index) => {
+                const rgb = hexToRgb(color);
+                const textColor = getContrastColor(color);
+                const rgbText = rgb ? `RGB(${rgb.r},${rgb.g},${rgb.b})` : color;
+
+                const colorBtn = document.createElement('button');
+                colorBtn.className = 'color-btn';
+                colorBtn.style.background = `linear-gradient(135deg, ${color}, ${color}dd)`;
+                colorBtn.style.color = textColor;
+                colorBtn.style.borderColor = `${color}99`;
+                colorBtn.innerHTML = `
+                    ${rgbText}
+                    <span class="delete-btn" onclick="removeColor('${color}')" title="删除此颜色">×</span>
+                `;
+                
+                // 点击应用颜色
+                colorBtn.addEventListener('click', function(e) {
+                    if (e.target.classList.contains('delete-btn')) return;
+                    
+                    // 设置颜色值
+                    const oldValue = bgColorInput.value;
+                    bgColorInput.value = color;
+                    
+                    // 触发change和input事件，确保UI和后端同步
+                    const changeEvent = new Event('change', { bubbles: true });
+                    const inputEvent = new Event('input', { bubbles: true });
+                    bgColorInput.dispatchEvent(inputEvent);
+                    bgColorInput.dispatchEvent(changeEvent);
+                    
+                    showStatus(`✅ 已应用颜色 ${color}`, 'success');
+                    console.log(`🎨 [DEBUG] Applied color: ${color} (from: ${oldValue})`);
+                });
+
+                colorGrid.appendChild(colorBtn);
+            });
+        }
+
+        // 添加颜色到快选
+        addColorBtn.addEventListener('click', async function() {
+            const color = bgColorInput.value;
+            console.log('🔍 [DEBUG] Add color button clicked, color:', color);
+            
+            // 显示加载状态
+            addColorBtn.disabled = true;
+            addColorBtn.innerHTML = '<span class="loading"></span> 添加中...';
+
+            try {
+                const response = await fetch('/add_color', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ color: color })
+                });
+
+                const data = await response.json();
+                console.log('🔍 [DEBUG] Server response:', data);
+
+                if (data.success) {
+                    presetColors = data.preset_colors;
+                    updateColorGrid();
+                    showStatus(data.message, 'success');
+                } else {
+                    showStatus(data.message, data.message.includes('已存在') ? 'warning' : 'error');
+                }
+            } catch (error) {
+                console.error('❌ [DEBUG] Error adding color:', error);
+                showStatus('❌ 网络错误，请重试', 'error');
+            } finally {
+                // 恢复按钮状态
+                addColorBtn.disabled = false;
+                addColorBtn.innerHTML = '➕ 添加到快选';
+            }
+        });
+
+        // 删除颜色
+        async function removeColor(color) {
+            console.log('🗑️ [DEBUG] Remove color:', color);
+            
+            try {
+                const response = await fetch('/remove_color', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ color: color })
+                });
+
+                const data = await response.json();
+                console.log('🔍 [DEBUG] Remove response:', data);
+
+                if (data.success) {
+                    presetColors = data.preset_colors;
+                    updateColorGrid();
+                    showStatus(data.message, 'success');
+                } else {
+                    showStatus(data.message, 'error');
+                }
+            } catch (error) {
+                console.error('❌ [DEBUG] Error removing color:', error);
+                showStatus('❌ 删除失败，请重试', 'error');
+            }
+        }
+
+        // 文件上传处理
+        fileUpload.addEventListener('click', () => fileInput.click());
+        
+        fileUpload.addEventListener('dragover', function(e) {
+            e.preventDefault();
+            fileUpload.classList.add('dragover');
+        });
+
+        fileUpload.addEventListener('dragleave', function(e) {
+            e.preventDefault();
+            fileUpload.classList.remove('dragover');
+        });
+
+        fileUpload.addEventListener('drop', function(e) {
+            e.preventDefault();
+            fileUpload.classList.remove('dragover');
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                handleFileUpload(files[0]);
+            }
+        });
+
+        fileInput.addEventListener('change', function() {
+            if (this.files.length > 0) {
+                handleFileUpload(this.files[0]);
+            }
+        });
+
+        async function handleFileUpload(file) {
+            console.log('📁 [DEBUG] Uploading file:', file.name);
+            
+            const formData = new FormData();
+            formData.append('file', file);
+
+            // 显示上传状态
+            uploadStatus.textContent = '📤 上传中...';
+            uploadStatus.className = 'status';
+            uploadStatus.classList.remove('hidden');
+
+            try {
+                const response = await fetch('/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const data = await response.json();
+                console.log('🔍 [DEBUG] Upload response:', data);
+
+                if (data.success) {
+                    uploadStatus.textContent = data.message;
+                    uploadStatus.className = 'status success';
+                } else {
+                    uploadStatus.textContent = data.message;
+                    uploadStatus.className = 'status error';
+                }
+            } catch (error) {
+                console.error('❌ [DEBUG] Upload error:', error);
+                uploadStatus.textContent = '❌ 上传失败，请重试';
+                uploadStatus.className = 'status error';
+            }
+
+            // 3秒后隐藏状态
+            setTimeout(() => {
+                uploadStatus.classList.add('hidden');
+            }, 3000);
+        }
+
+        console.log('✅ [DEBUG] All event listeners attached successfully');
+    </script>
+</body>
+</html>
